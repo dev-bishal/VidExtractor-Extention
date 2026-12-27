@@ -11,6 +11,7 @@
   const LAZY_SRC_ATTRS = ['data-src', 'data-lazy-src', 'data-original', 'data-url'];
   const LAZY_POSTER_ATTRS = ['data-poster', 'data-poster-url'];
   const SECTIONS = [
+    { type: 'details', title: 'Page details' },
     { type: 'iframe', title: 'Iframe src' },
     { type: 'poster', title: 'Video poster' },
     { type: 'video', title: 'Video src / source' },
@@ -71,6 +72,23 @@
     return w && h ? `${w}×${h}` : '';
   }
 
+  function formatDuration(seconds) {
+    const total = Math.round(seconds);
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const remainingSeconds = total % 60;
+    return [hours, minutes, remainingSeconds].map((part) => String(part).padStart(2, '0')).join(':');
+  }
+
+  function slugify(text) {
+    return String(text || '')
+      .normalize('NFKD')
+      .toLowerCase()
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^\p{L}\p{N}]+/gu, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+
   function scan() {
     const items = [];
     const seen = new Set();
@@ -84,7 +102,47 @@
       if (url.startsWith('blob:')) meta.push('blob / MediaSource stream');
       items.push({ type, url, meta: meta.join(' · '), el });
     };
+    const addDetail = (label, value) => {
+      const text = String(value || '').trim();
+      if (!text) return;
+      const key = `details|${label}|${text}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      items.push({ type: 'details', label, value: text, meta: label, el: null });
+    };
 
+    if (IS_TOP) {
+      const heading = document.querySelector('h1')?.textContent;
+      const titleSlugs = [heading, document.title].map(slugify).filter(Boolean);
+      addDetail('Page title', document.title);
+      addDetail('H1', heading);
+
+      const pathSegments = location.pathname.split('/').filter(Boolean);
+      let slug = '';
+      if (pathSegments.length) {
+        slug = pathSegments[pathSegments.length - 1];
+        try {
+          slug = decodeURIComponent(slug);
+        } catch {
+          // Keep the original URL segment if it contains invalid encoding.
+        }
+      }
+      const hasGenericSlug = /^(?:index|default)(?:\.(?:html?|php|aspx?|asp))?$/i.test(slug);
+      const hasNumericSlug = /^\d+(?:\.(?:html?|php|aspx?|asp))?$/i.test(slug);
+      const doesNotMatchTitle = titleSlugs.length > 0 && !titleSlugs.includes(slug);
+      if (!slug || hasGenericSlug || hasNumericSlug || doesNotMatchTitle) {
+        slug = titleSlugs[0] || '';
+      }
+      addDetail('Slug', slug);
+
+      const tags = Array.from(document.querySelectorAll('.tags-list a'))
+        .map((element) => element.innerText.trim())
+        .filter(Boolean)
+        .join(', ');
+      addDetail('Tags', tags);
+    }
+
+    let videoIndex = 0;
     for (const root of allRoots()) {
       for (const f of root.querySelectorAll('iframe, frame')) {
         const label = f.title || f.name || f.id || '';
@@ -93,6 +151,10 @@
       }
 
       for (const v of root.querySelectorAll('video')) {
+        videoIndex += 1;
+        if (Number.isFinite(v.duration) && v.duration >= 0) {
+          addDetail(`Video ${videoIndex} length`, formatDuration(v.duration));
+        }
         const size = sizeLabel(v);
         add('poster', v.getAttribute('poster'), ['poster', size], v);
         for (const a of LAZY_POSTER_ATTRS) add('poster', v.getAttribute(a), [a, size], v);
@@ -246,7 +308,7 @@
     .btn.ok { background: var(--ok); }
 
     .body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0 8px; }
-    .panel.top .body { display: grid; grid-template-columns: repeat(4, minmax(300px, 1fr)); overflow: auto hidden; padding: 0; }
+    .panel.top .body { display: grid; grid-template-columns: repeat(5, minmax(300px, 1fr)); overflow: auto hidden; padding: 0; }
     .panel.top section { overflow: hidden auto; border-right: 1px solid var(--line); padding-bottom: 8px; }
     .panel.top section:last-child { border-right: 0; }
 
@@ -260,6 +322,7 @@
     section[data-type="poster"] .dot { background: var(--poster); }
     section[data-type="video"]  .dot { background: var(--video); }
     section[data-type="og"]     .dot { background: var(--og); }
+    section[data-type="details"] .dot { background: var(--accent); }
     section h3 .name { flex: 1; }
     section h3 .count { font-variant-numeric: tabular-nums; }
     .sec-copy { all: unset; cursor: pointer; font-size: 11px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--accent); padding: 2px 6px; border-radius: 6px; }
@@ -373,7 +436,7 @@
       els.total = h('span', { class: 'total', text: '0' });
       els.filter = h('input', {
         type: 'search',
-        placeholder: 'Filter URLs…',
+        placeholder: 'Filter results…',
         spellcheck: 'false',
         oninput: (e) => {
           filter = e.target.value.trim().toLowerCase();
@@ -448,7 +511,9 @@
       // Same URL found by several frames: keep the first.
       const seen = new Set();
       return out.filter((it) => {
-        const k = it.type + '|' + it.url;
+        const k = it.type === 'details'
+          ? [it.type, it.label, it.value, it.frame || ''].join('|')
+          : it.type + '|' + it.url;
         if (seen.has(k)) return false;
         seen.add(k);
         return true;
@@ -457,7 +522,9 @@
 
     function visibleItems() {
       const items = allItems();
-      return filter ? items.filter((it) => it.url.toLowerCase().includes(filter)) : items;
+      return filter
+        ? items.filter((it) => `${it.url || it.value || ''} ${it.label || ''}`.toLowerCase().includes(filter))
+        : items;
     }
 
     function render() {
@@ -476,14 +543,18 @@
     }
 
     function row(it) {
-      const copyBtn = h('button', { class: 'icon-btn copy', title: 'Copy URL', html: ICONS.copy });
+      const copyBtn = h('button', {
+        class: 'icon-btn copy',
+        title: it.type === 'details' ? 'Copy value' : 'Copy URL',
+        html: ICONS.copy,
+      });
       copyBtn.addEventListener('click', async () => {
-        const ok = await copyText(it.url);
+        const ok = await copyText(it.type === 'details' ? it.value : it.url);
         flash(copyBtn, ok);
       });
 
       const btns = [copyBtn];
-      if (!it.url.startsWith('data:')) {
+      if (it.url && !it.url.startsWith('data:')) {
         btns.push(
           h('button', {
             class: 'icon-btn',
@@ -518,7 +589,10 @@
         children.push(img);
       }
       children.push(
-        h('div', { class: 'info' }, [h('span', { class: 'url', title: it.url, text: it.url }), meta]),
+        h('div', { class: 'info' }, [
+          h('span', { class: 'url', title: it.type === 'details' ? it.value : it.url, text: it.type === 'details' ? it.value : it.url }),
+          meta,
+        ]),
         h('div', { class: 'row-btns' }, btns),
       );
 
@@ -566,9 +640,11 @@
     }
 
     async function copySection(type, btn) {
-      const urls = visibleItems().filter((it) => it.type === type).map((it) => it.url);
-      if (!urls.length) return;
-      const ok = await copyText(urls.join('\n'));
+      const values = visibleItems()
+        .filter((it) => it.type === type)
+        .map((it) => (it.type === 'details' ? `${it.label}: ${it.value}` : it.url));
+      if (!values.length) return;
+      const ok = await copyText(values.join('\n'));
       if (ok) {
         btn.textContent = 'Copied!';
         setTimeout(() => (btn.textContent = 'Copy list'), 1200);
@@ -579,8 +655,10 @@
       const items = visibleItems();
       if (!items.length) return toast('Nothing to copy');
       const text = SECTIONS.map(({ type, title }) => {
-        const urls = items.filter((it) => it.type === type).map((it) => it.url);
-        return urls.length ? `# ${title} (${urls.length})\n${urls.join('\n')}` : '';
+        const values = items
+          .filter((it) => it.type === type)
+          .map((it) => (it.type === 'details' ? `${it.label}: ${it.value}` : it.url));
+        return values.length ? `# ${title} (${values.length})\n${values.join('\n')}` : '';
       })
         .filter(Boolean)
         .join('\n\n');

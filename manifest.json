@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Media Extractor",
   "version": "1.0.0",
-  "description": "Find iframe src URLs, video poster images and video/source src paths on any page, with one-click copy.",
+  "description": "Capture page titles, slugs, tags and video lengths, plus iframe and video URLs, with one-click copy.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",

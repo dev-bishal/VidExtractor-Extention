@@ -1,6 +1,6 @@
 # Media Extractor (browser extension)
 
-Lists every **iframe `src`**, **video poster image**, **video `src` / `<source src>`** and
+Lists page details, every **iframe `src`**, **video poster image**, **video `src` / `<source src>`** and
 **`og:video` meta tag** on the current page in a floating panel, each with a copy button.
 
 ## Install (Chrome / Edge / Brave)
@@ -19,7 +19,7 @@ To use it on local `file://` pages, open the extension's **Details** and enable
 - Each row has **Copy**, **Open in new tab** and **Scroll to element** (top-frame items).
   Hovering a row highlights the element on the page.
 - **Copy list** copies one section; **Copy all** copies everything, grouped by type.
-- The filter box narrows all sections by URL text.
+- The filter box narrows all sections by URL or page-detail text.
 - Dock the panel **left**, **top** or **right** — the choice is remembered.
 - The list updates live as the page adds videos/iframes or a player switches sources.
 
@@ -27,6 +27,7 @@ To use it on local `file://` pages, open the extension's **Details** and enable
 
 | Section | Sources |
 |---|---|
+| Page details | Document title, first `h1`, final URL path segment (slug; generated from the H1 or title for root/index pages), `.tags-list a` text, and loaded finite video durations |
 | Iframe src | `iframe[src]`, `frame[src]`, lazy `data-src` / `data-lazy-src` / `data-original` / `data-url` |
 | Video poster | `video[poster]`, `data-poster`, `data-poster-url` |
 | Video src / source | `video[src]`, each `<source src type>`, lazy `data-src` attributes, and `currentSrc` (what is actually playing) |
